@@ -2,11 +2,17 @@
 import RootLayout from '../../layouts/RootLayout.astro';
 import StoreCatalog from '../../components/islands/StoreCatalog';
 import FooterCTA from '../../components/sections/FooterCTA.astro';
+import { productService } from '../../services/productService';
 
 import { getDict, resolveLocale, LOCALE_COOKIE } from '../../i18n/dictionary';
 
 const locale = resolveLocale(Astro.cookies.get(LOCALE_COOKIE)?.value);
 const d = getDict(locale);
+const catalogRes = await productService.getCatalogItems();
+const initialItems =
+  catalogRes.success && catalogRes.data && catalogRes.data.length > 0
+    ? catalogRes.data
+    : productService.getInitialCatalogItems();
 ---
 
 <RootLayout
@@ -15,7 +21,7 @@ const d = getDict(locale);
   currentPath="/store"
 >
   <main class="min-h-screen bg-[#FCFAF5] pt-20 sm:pt-32 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-24 px-3 sm:px-6 lg:px-10 max-w-[1400px] mx-auto font-['Poppins',sans-serif]">
-    <StoreCatalog client:load locale={locale} />
+    <StoreCatalog client:load initialItems={initialItems} locale={locale} />
   </main>
 
   <FooterCTA locale={locale} />
