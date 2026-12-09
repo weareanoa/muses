@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { withBase } from '../../lib/paths';
+import {
+  DEFAULT_SCHEDULE_POSTER,
+  getPosterClickUrl,
+  getSocialPlatformLabel,
+  resolvePosterImageSrc,
+} from '../../lib/socialPoster';
 import { scheduleService } from '../../services/scheduleService';
 import type { ScheduleDTO } from '../../types/database';
-import { MapPin, Clock, Ticket, ChevronRight, Timer } from 'lucide-react';
+import { MapPin, Clock, Ticket, ChevronRight, Timer, ExternalLink } from 'lucide-react';
 import { getDict, type Locale } from '../../i18n/dictionary';
 import { BackgroundGradientAnimation } from '../ui/background-gradient-animation';
 import { Badge } from '../ui/badge';
@@ -15,6 +21,7 @@ export default function ScheduleSplitGrid({ locale = 'en' }: { locale?: Locale }
     scheduleService.getInitialSchedules()
   );
   const [selectedId, setSelectedId] = useState<string>(schedules[0]?.id || '');
+  const [failedPosterKey, setFailedPosterKey] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<{ days: number; hours: number; mins: number; secs: number } | null>(null);
 
   useEffect(() => {
@@ -124,6 +131,49 @@ export default function ScheduleSplitGrid({ locale = 'en' }: { locale?: Locale }
   const ended = countdown !== null && countdown.days + countdown.hours + countdown.mins + countdown.secs === 0;
   const ease = 'ease-[cubic-bezier(0.23,1,0.32,1)]';
 
+  const posterKey = activeItem ? `${activeItem.id}:${activeItem.posterImage || ''}` : '';
+  const posterSrc =
+    activeItem && failedPosterKey !== posterKey
+      ? resolvePosterImageSrc(activeItem.posterImage)
+      : withBase(DEFAULT_SCHEDULE_POSTER);
+  const posterClickUrl = activeItem ? getPosterClickUrl(activeItem.posterImage) : null;
+  const posterPlatform = activeItem ? getSocialPlatformLabel(activeItem.posterImage) : null;
+
+  const posterMedia = activeItem ? (
+    <>
+      <img
+        src={posterSrc}
+        alt={d.posterAlt}
+        decoding="async"
+        onError={() => setFailedPosterKey(posterKey)}
+        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-102"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+
+      {posterClickUrl && (
+        <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 pointer-events-none">
+          <span className="inline-flex items-center gap-1 rounded-md bg-black/60 text-white/95 border border-white/20 backdrop-blur-md px-2 py-1 text-[10px] sm:text-[11px] font-semibold tracking-wide">
+            <span>{posterPlatform || 'Social'}</span>
+            <ExternalLink className="w-3 h-3" />
+          </span>
+        </div>
+      )}
+
+      <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 pointer-events-none">
+        {renderStatusBadge(activeItem.status, true)}
+      </div>
+
+      <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-3 sm:left-3 sm:right-3 text-white pointer-events-none">
+        <div className="text-[10px] sm:text-[11px] font-mono tracking-widest uppercase text-white/80 font-bold mb-0.5">
+          {activeItem.city} • {activeItem.venue}
+        </div>
+        <h3 className="font-display font-bold text-sm sm:text-base text-white leading-tight drop-shadow-md truncate">
+          {activeItem.title || activeItem.tourName || 'MUSES Live'}
+        </h3>
+      </div>
+    </>
+  ) : null;
+
   return (
     <div className="relative w-full overflow-clip">
       <BackgroundGradientAnimation
@@ -154,31 +204,21 @@ export default function ScheduleSplitGrid({ locale = 'en' }: { locale?: Locale }
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
               <div className="lg:col-span-5">
                 <div className="rounded-2xl sm:rounded-3xl bg-white border border-zinc-200/80 p-3 sm:p-4 shadow-sm lg:sticky lg:top-24">
-                  {/* Poster Pass */}
-                  <div className="relative aspect-[16/9] w-full rounded-xl sm:rounded-2xl overflow-hidden mb-3 bg-zinc-100 shadow-inner group">
-                    <img
-                      src={withBase(activeItem.posterImage || '/images/muses_group_frame1.webp')}
-                      alt={d.posterAlt}
-                      decoding="async"
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-102"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
-
-                    {/* Floating status tag on top right */}
-                    <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 pointer-events-auto">
-                      {renderStatusBadge(activeItem.status, true)}
+                  {posterClickUrl ? (
+                    <a
+                      href={posterClickUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${activeItem.title || activeItem.tourName || 'MUSES Live'} — ${posterPlatform || 'Social'}`}
+                      className="block relative aspect-[16/9] w-full rounded-xl sm:rounded-2xl overflow-hidden mb-3 bg-zinc-100 shadow-inner group cursor-pointer"
+                    >
+                      {posterMedia}
+                    </a>
+                  ) : (
+                    <div className="relative aspect-[16/9] w-full rounded-xl sm:rounded-2xl overflow-hidden mb-3 bg-zinc-100 shadow-inner group">
+                      {posterMedia}
                     </div>
-
-                    {/* Bottom overlay info */}
-                    <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-3 sm:left-3 sm:right-3 text-white pointer-events-none">
-                      <div className="text-[10px] sm:text-[11px] font-mono tracking-widest uppercase text-white/80 font-bold mb-0.5">
-                        {activeItem.city} • {activeItem.venue}
-                      </div>
-                      <h3 className="font-display font-bold text-sm sm:text-base text-white leading-tight drop-shadow-md truncate">
-                        {activeItem.title || activeItem.tourName || 'MUSES Live'}
-                      </h3>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Engaging Countdown Section */}
                   <div className="mb-3">
