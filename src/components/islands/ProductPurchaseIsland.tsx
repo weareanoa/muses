@@ -1,6 +1,7 @@
 import { withBase } from '../../lib/paths';
 import React, { useState, useEffect } from 'react';
-import { addToCart, openCart } from '../../stores/cartStore';
+import { useStore } from '@nanostores/react';
+import { addToCart, cartItems, openCart } from '../../stores/cartStore';
 import { fmt, getDict, type Locale } from '../../i18n/dictionary';
 import {
   Share2,
@@ -62,8 +63,14 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
   const [addedNotice, setAddedNotice] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [activeSection, setActiveSection] = useState<'details' | 'notes'>('details');
+  const cart = useStore(cartItems);
 
-  const maxOrderLimit = Math.min(product.stock || 2, 2);
+  const inCartTotal = cart.reduce((sum, item) => (item.id === product.id ? sum + item.quantity : sum), 0);
+  const remainingStock = Math.max(0, product.stock - inCartTotal);
+  const effectiveQuantity = remainingStock > 0 ? Math.min(quantity, remainingStock) : 1;
+  const isOutOfStock = product.stock <= 0;
+  const isAtStockLimit = !isOutOfStock && remainingStock <= 0;
+  const maxOrderLimit = product.stock;
   const storeCash = (product.price * 0.01).toFixed(2);
 
   useEffect(() => {
@@ -100,6 +107,7 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
   };
 
   const handleAddToCart = (instantPurchase = false) => {
+    if (isOutOfStock || isAtStockLimit) return;
     addToCart({
       id: product.id,
       name: product.name,
@@ -108,7 +116,8 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
       image: images[activeImageIndex] || product.image,
       size: selectedSize,
       color: selectedColor,
-      quantity,
+      stock: product.stock,
+      quantity: effectiveQuantity,
     });
     if (instantPurchase) {
       window.location.href = withBase('/checkout');
@@ -303,21 +312,21 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
               <div className="inline-flex items-center border border-[#1F1A12]/10 rounded-md overflow-hidden bg-[#F8F5EC]">
                 <button
                   type="button"
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  disabled={quantity <= 1}
-                  className="w-8 h-8 flex items-center justify-center text-[#6E6453] hover:text-[#1F1A12] hover:bg-[#1F1A12]/5 disabled:opacity-30 cursor-pointer"
+                  onClick={() => setQuantity(Math.max(1, effectiveQuantity - 1))}
+                  disabled={effectiveQuantity <= 1 || remainingStock <= 0}
+                  className="w-8 h-8 flex items-center justify-center text-[#6E6453] hover:text-[#1F1A12] hover:bg-[#1F1A12]/5 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                   aria-label={d.decreaseAria}
                 >
                   <Minus className="w-3 h-3 stroke-[2.5]" />
                 </button>
                 <span className="w-10 text-center text-xs font-semibold text-[#1F1A12]">
-                  {quantity}
+                  {remainingStock <= 0 ? 0 : effectiveQuantity}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
-                  disabled={quantity >= product.stock}
-                  className="w-8 h-8 flex items-center justify-center text-[#6E6453] hover:text-[#1F1A12] hover:bg-[#1F1A12]/5 disabled:opacity-30 cursor-pointer"
+                  onClick={() => setQuantity(Math.min(remainingStock, effectiveQuantity + 1))}
+                  disabled={effectiveQuantity >= remainingStock || remainingStock <= 0}
+                  className="w-8 h-8 flex items-center justify-center text-[#6E6453] hover:text-[#1F1A12] hover:bg-[#1F1A12]/5 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
                   aria-label={d.increaseAria}
                 >
                   <Plus className="w-3 h-3 stroke-[2.5]" />
@@ -325,7 +334,7 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
               </div>
 
               <div className="text-sm font-bold text-[#1F1A12]">
-                USD ${(product.price * quantity).toFixed(2)}
+                USD ${(product.price * (remainingStock <= 0 ? 0 : effectiveQuantity)).toFixed(2)}
               </div>
             </div>
           </div>
@@ -333,16 +342,20 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
           <div className="flex items-center justify-between mt-4 text-xs">
             <div>
               <div className="font-semibold text-[#1F1A12]">
-                {fmt(d.selected, { qty: quantity })}
+                {fmt(d.selected, { qty: remainingStock <= 0 ? 0 : effectiveQuantity })}
               </div>
               <div className="text-[#6E6453] text-[11px] mt-0.5">
-                {fmt(d.maxOrder, { max: maxOrderLimit })}
+                {isOutOfStock
+                  ? (locale === 'id' ? 'Stok habis' : 'Out of stock')
+                  : isAtStockLimit
+                    ? (locale === 'id' ? 'Stok produk ini di keranjang sudah maksimal.' : 'Maximum available stock is already in your cart.')
+                    : fmt(d.maxOrder, { max: remainingStock || maxOrderLimit })}
               </div>
             </div>
 
             <div className="text-right">
               <div className="text-base sm:text-lg font-bold text-[#1F1A12]">
-                USD ${(product.price * quantity).toFixed(2)}
+                USD ${(product.price * (remainingStock <= 0 ? 0 : effectiveQuantity)).toFixed(2)}
               </div>
               <div className="text-[11px] text-[#6E6453]">
                 {d.exclTax}
@@ -353,14 +366,19 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
           <div className="grid grid-cols-2 gap-3 mt-5">
             <button
               type="button"
+              disabled={isOutOfStock || isAtStockLimit}
               onClick={() => handleAddToCart(false)}
-              className="py-3 px-4 rounded-lg border-2 border-[#9A7420] text-[#9A7420] bg-transparent hover:bg-[#9A7420]/10 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              className="py-3 px-4 rounded-lg border-2 border-[#9A7420] text-[#9A7420] bg-transparent hover:bg-[#9A7420]/10 font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {addedNotice ? (
                 <>
                   <Check className="w-4 h-4 text-[#9A7420]" />
                   <span>{d.added}</span>
                 </>
+              ) : isOutOfStock ? (
+                <span>{locale === 'id' ? 'Stok Habis' : 'Out of Stock'}</span>
+              ) : isAtStockLimit ? (
+                <span>{locale === 'id' ? 'Maks. Stok' : 'Max Stock'}</span>
               ) : (
                 <span>{d.addToCart}</span>
               )}
@@ -368,8 +386,9 @@ export default function ProductPurchaseIsland({ product, relatedProducts = [], l
 
             <button
               type="button"
+              disabled={isOutOfStock || isAtStockLimit}
               onClick={() => handleAddToCart(true)}
-              className="py-3 px-4 rounded-lg bg-[#9A7420] hover:bg-[#7D5C16] text-[#FCFAF5] font-bold text-sm transition-colors shadow-sm cursor-pointer flex items-center justify-center"
+              className="py-3 px-4 rounded-lg bg-[#9A7420] hover:bg-[#7D5C16] text-[#FCFAF5] font-bold text-sm transition-colors shadow-sm cursor-pointer flex items-center justify-center disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {d.purchase}
             </button>

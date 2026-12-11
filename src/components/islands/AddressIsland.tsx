@@ -12,9 +12,11 @@ import {
 import {
   cartItems,
   clearCart,
+  getMaxQuantityForItem,
   removeFromCart,
   updateQuantity,
 } from '../../stores/cartStore';
+import { productService } from '../../services/productService';
 import {
   MapPin,
   X,
@@ -105,6 +107,12 @@ export default function AddressIsland({ locale = 'id' }: { locale?: Locale }) {
 
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  useEffect(() => {
+    if (cart.length > 0) {
+      productService.syncCartStockWithCatalog().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -390,7 +398,11 @@ export default function AddressIsland({ locale = 'id' }: { locale?: Locale }) {
             />
 
             <ul className="divide-y divide-[#EFE5CC]">
-              {items.map((item) => (
+              {items.map((item) => {
+                const maxQty = getMaxQuantityForItem(cart, item.cart);
+                const isAtLimit = maxQty !== undefined && item.quantity >= maxQty;
+                const isOutOfStock = typeof item.cart.stock === 'number' && item.cart.stock <= 0;
+                return (
                 <li key={item.key} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
                   <img
                     src={withBase(item.image)}
@@ -401,6 +413,13 @@ export default function AddressIsland({ locale = 'id' }: { locale?: Locale }) {
                     <div className="text-sm sm:text-base font-bold text-[#1F1A12] truncate">{item.name}</div>
                     {item.subtitle && <div className="text-xs text-[#8A7F6C] truncate">{item.subtitle}</div>}
                     <div className="text-sm text-[#6E6453] mt-1">{formatRupiah(item.price)}</div>
+                    {(isOutOfStock || isAtLimit) && (
+                      <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+                        {isOutOfStock
+                          ? (locale === 'id' ? 'Stok habis' : 'Out of stock')
+                          : (locale === 'id' ? `Maks. stok (${item.cart.stock})` : `Max stock (${item.cart.stock})`)}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col items-end gap-2 shrink-0">
@@ -416,8 +435,9 @@ export default function AddressIsland({ locale = 'id' }: { locale?: Locale }) {
                       <span className="text-sm font-bold text-[#1F1A12] min-w-6 text-center">{item.quantity}</span>
                       <button
                         type="button"
+                        disabled={isAtLimit}
                         onClick={() => updateQuantity(item.cart.id, item.quantity + 1, item.cart.size, item.cart.color)}
-                        className="w-8 h-8 flex items-center justify-center text-[#7A5B15] hover:text-[#1F1A12] cursor-pointer"
+                        className="w-8 h-8 flex items-center justify-center text-[#7A5B15] hover:text-[#1F1A12] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                         aria-label={d.increaseAria}
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -434,7 +454,8 @@ export default function AddressIsland({ locale = 'id' }: { locale?: Locale }) {
                     </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </section>
 

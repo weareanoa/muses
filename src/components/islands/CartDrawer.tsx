@@ -6,10 +6,12 @@ import {
   cartItems,
   cartSubtotal,
   closeCart,
+  getMaxQuantityForItem,
   updateQuantity,
   removeFromCart,
   clearCart
 } from '../../stores/cartStore';
+import { productService } from '../../services/productService';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { X, Trash2, ShoppingCart, Plus, Minus, ArrowRight, CheckCircle2, MapPin, Sparkles } from 'lucide-react';
 import { currentUser } from '../../stores/authStore';
@@ -34,6 +36,8 @@ export default function CartDrawer({ locale = 'en' }: { locale?: Locale }) {
   useEffect(() => {
     if (!isOpen) {
       setCheckoutComplete(false);
+    } else if (items.length > 0) {
+      productService.syncCartStockWithCatalog().catch(() => {});
     }
   }, [isOpen]);
 
@@ -135,7 +139,11 @@ export default function CartDrawer({ locale = 'en' }: { locale?: Locale }) {
                 </div>
               </div>
             ) : (
-              items.map((item) => (
+              items.map((item) => {
+                const maxQty = getMaxQuantityForItem(items, item);
+                const isAtLimit = maxQty !== undefined && item.quantity >= maxQty;
+                const isOutOfStock = typeof item.stock === 'number' && item.stock <= 0;
+                return (
                 <div
                   key={`${item.id}-${item.size || ''}-${item.color || ''}`}
                   className="flex gap-3 p-3 rounded-2xl bg-white border border-[#EADBBD] shadow-2xs hover:shadow-xs transition-all"
@@ -182,11 +190,20 @@ export default function CartDrawer({ locale = 'en' }: { locale?: Locale }) {
                     </div>
 
                     <div className="flex items-center justify-between mt-2 pt-1 border-t border-[#F5EFE0]">
-                      <span className="text-xs min-[380px]:text-sm font-bold text-[#1F1A12]">
-                        {item.price >= 1000
-                          ? formatRupiah(item.price * item.quantity)
-                          : `$${(item.price * item.quantity).toFixed(2)}`}
-                      </span>
+                      <div>
+                        <span className="text-xs min-[380px]:text-sm font-bold text-[#1F1A12] block">
+                          {item.price >= 1000
+                            ? formatRupiah(item.price * item.quantity)
+                            : `$${(item.price * item.quantity).toFixed(2)}`}
+                        </span>
+                        {(isOutOfStock || isAtLimit) && (
+                          <span className="text-[10px] font-medium text-amber-700">
+                            {isOutOfStock
+                              ? (locale === 'id' ? 'Stok habis' : 'Out of stock')
+                              : (locale === 'id' ? `Maks. stok (${item.stock})` : `Max stock (${item.stock})`)}
+                          </span>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-1.5 bg-[#FAF3E2] border border-[#EADBBD] rounded-full px-1.5 py-0.5">
                         <button
@@ -202,8 +219,9 @@ export default function CartDrawer({ locale = 'en' }: { locale?: Locale }) {
                         </span>
                         <button
                           type="button"
+                          disabled={isAtLimit}
                           onClick={() => updateQuantity(item.id, item.quantity + 1, item.size, item.color)}
-                          className="w-5 h-5 rounded-full bg-white hover:bg-[#FFFDF7] shadow-2xs flex items-center justify-center text-[#5A4E38] hover:text-[#1F1A12] active:scale-90 transition-all cursor-pointer"
+                          className="w-5 h-5 rounded-full bg-white hover:bg-[#FFFDF7] shadow-2xs flex items-center justify-center text-[#5A4E38] hover:text-[#1F1A12] active:scale-90 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                           aria-label="Tambah satu"
                         >
                           <Plus className="w-2.5 h-2.5" />
@@ -212,7 +230,8 @@ export default function CartDrawer({ locale = 'en' }: { locale?: Locale }) {
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 

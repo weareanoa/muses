@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useStore } from '@nanostores/react';
 import { withBase } from '../../lib/paths';
-import { addToCart } from '../../stores/cartStore';
+import { addToCart, cartItems } from '../../stores/cartStore';
 import { formatRupiah } from '../../lib/format';
 import { productService } from '../../services/productService';
 import type { CatalogItemDTO } from '../../types/database';
@@ -21,7 +22,12 @@ export function StoreCard({
   locale?: Locale;
 }) {
   const d = getDict(locale).store;
+  const cart = useStore(cartItems);
   const [selectedVariant, setSelectedVariant] = useState(item.options[0] || 'Standard');
+  const inCartQty = cart.reduce((sum, c) => (c.id === item.id ? sum + c.quantity : sum), 0);
+  const isOutOfStock = item.stock <= 0;
+  const isAtStockLimit = !isOutOfStock && inCartQty >= item.stock;
+  const isDisabled = isOutOfStock || isAtStockLimit;
 
   return (
     <div className="group bg-white border border-[#EADBBD] rounded-[16px] min-[380px]:rounded-[20px] sm:rounded-3xl overflow-hidden shadow-xs hover:shadow-[0_14px_30px_rgba(201,151,28,0.12)] hover:-translate-y-1 transition-all duration-300 flex flex-col font-['Poppins',sans-serif]">
@@ -88,10 +94,15 @@ export function StoreCard({
 
           <button
             type="button"
+            disabled={isDisabled}
             onClick={() => onAddToCart(item, selectedVariant)}
-            className="w-full py-1.5 min-[380px]:py-2 sm:py-2.5 rounded-full text-center text-[10.5px] min-[380px]:text-xs sm:text-sm font-bold text-[#1F1A12] shadow-2xs hover:shadow-md hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer flex items-center justify-center gap-1.5 bg-muses-gradient"
+            className="w-full py-1.5 min-[380px]:py-2 sm:py-2.5 rounded-full text-center text-[10.5px] min-[380px]:text-xs sm:text-sm font-bold text-[#1F1A12] shadow-2xs hover:shadow-md hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer flex items-center justify-center gap-1.5 bg-muses-gradient disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:shadow-2xs"
           >
-            {isAdded ? (
+            {isOutOfStock ? (
+              <span>{locale === 'id' ? 'Stok Habis' : 'Out of Stock'}</span>
+            ) : isAtStockLimit ? (
+              <span>{locale === 'id' ? 'Maks. Stok' : 'Max Stock'}</span>
+            ) : isAdded ? (
               <>
                 <Check className="w-3.5 h-3.5" />
                 <span>{d.added}</span>
@@ -168,10 +179,16 @@ function ComingSoonPanel({
   );
 }
 
-export default function StoreCatalog({ locale = 'en' }: { locale?: Locale }) {
+export default function StoreCatalog({
+  initialItems,
+  locale = 'en',
+}: {
+  initialItems?: CatalogItem[];
+  locale?: Locale;
+}) {
   const d = getDict(locale).store;
-  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>(() =>
-    productService.getInitialCatalogItems()
+  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>(
+    () => initialItems ?? productService.getInitialCatalogItems()
   );
   const [activeCategory, setActiveCategory] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -226,6 +243,7 @@ export default function StoreCatalog({ locale = 'en' }: { locale?: Locale }) {
       currency: 'IDR',
       image: item.image,
       size: variant,
+      stock: item.stock,
       quantity: 1,
     });
 

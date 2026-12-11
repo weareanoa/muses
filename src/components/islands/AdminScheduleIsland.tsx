@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { withBase } from '../../lib/paths';
+import {
+  getPosterClickUrl,
+  getSocialPlatformLabel,
+  normalizePosterUrl,
+  resolvePosterImageSrc,
+} from '../../lib/socialPoster';
 import { scheduleService } from '../../services/scheduleService';
 import type { ScheduleDTO } from '../../types/database';
 import { DATE_LOCALE, fmt, getDict, translateServiceError, type Locale } from '../../i18n/dictionary';
@@ -17,7 +22,7 @@ import {
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../ui/table';
-import { Plus, Calendar, MapPin, Clock, Edit2, Trash2, Sparkles, X } from 'lucide-react';
+import { Plus, Calendar, MapPin, Clock, Edit2, Trash2, Sparkles, X, ExternalLink } from 'lucide-react';
 
 const STATUS_OPTIONS = ['Available', 'Selling Fast', 'Sold Out', 'Coming Soon'] as const;
 
@@ -84,6 +89,31 @@ function sortByTargetDate(items: ScheduleDTO[]): ScheduleDTO[] {
   });
 }
 
+function PosterThumb({ src, alt }: { src?: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-400">
+        <Calendar className="h-4 w-4" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={resolvePosterImageSrc(src)}
+      alt={alt}
+      className="h-9 w-9 rounded-md object-cover border border-zinc-200 shrink-0"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 let cachedSchedules: ScheduleDTO[] | null = null;
 
 export default function AdminScheduleIsland({ locale = 'id' }: { locale?: Locale }) {
@@ -95,8 +125,13 @@ export default function AdminScheduleIsland({ locale = 'id' }: { locale?: Locale
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPreviewFailed(false);
+  }, [form.posterImage]);
 
   const loadSchedules = async () => {
     if (!cachedSchedules) setLoading(true);
@@ -162,7 +197,7 @@ export default function AdminScheduleIsland({ locale = 'id' }: { locale?: Locale
       country: (form.country || 'INDONESIA').trim(),
       venue: form.venue.trim(),
       showTime: form.showTime.trim(),
-      posterImage: form.posterImage.trim(),
+      posterImage: normalizePosterUrl(form.posterImage),
       ticketUrl: form.ticketUrl.trim(),
     };
 
@@ -355,6 +390,67 @@ export default function AdminScheduleIsland({ locale = 'id' }: { locale?: Locale
                     placeholder={d.posterPh}
                     required
                   />
+                  {form.posterImage.trim() && (() => {
+                    const platform = getSocialPlatformLabel(form.posterImage);
+                    const clickUrl = getPosterClickUrl(form.posterImage);
+                    return (
+                      <div className="mt-2 flex items-center gap-3 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-2">
+                        {!previewFailed ? (
+                          <img
+                            src={resolvePosterImageSrc(form.posterImage)}
+                            alt="Preview poster"
+                            className="h-12 w-20 rounded object-cover border border-zinc-200 bg-white shrink-0"
+                            onError={() => setPreviewFailed(true)}
+                          />
+                        ) : (
+                          <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-100 text-zinc-400">
+                            <Calendar className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 text-[11px] text-zinc-600 leading-snug">
+                          {platform ? (
+                            <>
+                              <p className="font-semibold text-zinc-800">
+                                {locale === 'en'
+                                  ? `${platform} link detected`
+                                  : `Link ${platform} terdeteksi`}
+                              </p>
+                              <p className="text-zinc-500">
+                                {previewFailed
+                                  ? locale === 'en'
+                                    ? 'Thumbnail could not be fetched (post may be private); default poster will be shown and clicking still opens this link.'
+                                    : 'Thumbnail gagal dimuat (mungkin akun/post privat); poster default akan tampil dan klik gambar tetap mengarah ke link ini.'
+                                  : locale === 'en'
+                                    ? 'Preview resolved automatically. Clicking the poster opens this post.'
+                                    : 'Preview diambil otomatis. Klik gambar di halaman jadwal akan membuka link ini.'}
+                              </p>
+                              {clickUrl && (
+                                <a
+                                  href={clickUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mt-0.5 inline-flex items-center gap-1 font-medium text-amber-700 hover:underline"
+                                >
+                                  <span>{locale === 'en' ? 'Open link' : 'Buka link'}</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-zinc-500">
+                              {previewFailed
+                                ? locale === 'en'
+                                  ? 'Image failed to load from this URL/path.'
+                                  : 'Gambar gagal dimuat dari URL/path ini.'
+                                : locale === 'en'
+                                  ? 'Poster image preview loaded.'
+                                  : 'Preview poster berhasil dimuat.'}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </AdminField>
               </div>
 
@@ -447,20 +543,7 @@ export default function AdminScheduleIsland({ locale = 'id' }: { locale?: Locale
                     <TableRow key={item.id}>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          {item.posterImage ? (
-                            <img
-                              src={withBase(item.posterImage)}
-                              alt={item.tourName}
-                              className="h-9 w-9 rounded-md object-cover border border-zinc-200 shrink-0"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-400">
-                              <Calendar className="h-4 w-4" />
-                            </div>
-                          )}
+                          <PosterThumb src={item.posterImage} alt={item.tourName} />
                           <div className="min-w-0">
                             <p className="font-medium text-zinc-900 truncate max-w-[200px]">
                               {item.tourName}

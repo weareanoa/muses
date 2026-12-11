@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../lib/supabase';
+import { syncCartStock } from '../stores/cartStore';
 import productsDataRaw from '../data/products.json';
 import membersDataRaw from '../data/members.json';
 import type { ProductDTO, CatalogItemDTO, ServiceResult } from '../types/database';
@@ -217,6 +218,25 @@ export const productService = {
     return { success: true, data: items };
   },
 
+  async syncCartStockWithCatalog(): Promise<void> {
+    const [catalogRes, productsRes] = await Promise.all([
+      this.getCatalogItems(),
+      this.getProducts(),
+    ]);
+    const stockById: Record<string, number> = {};
+    for (const item of catalogRes.data || []) {
+      stockById[item.id] = item.stock;
+    }
+    for (const prod of productsRes.data || []) {
+      if (stockById[prod.id] === undefined) {
+        stockById[prod.id] = prod.stock;
+      }
+    }
+    if (Object.keys(stockById).length > 0) {
+      syncCartStock(stockById);
+    }
+  },
+
   async getProductById(id: string): Promise<ServiceResult<ProductDTO>> {
     const sb = getSupabaseClient();
     if (sb) {
@@ -268,6 +288,25 @@ export const productService = {
     }
 
     return { success: true, data: items };
+  },
+
+  async syncCartStockWithCatalog(): Promise<void> {
+    const [catalogRes, productsRes] = await Promise.all([
+      this.getCatalogItems(),
+      this.getProducts(),
+    ]);
+    const stockById: Record<string, number> = {};
+    for (const item of catalogRes.data || []) {
+      stockById[item.id] = item.stock;
+    }
+    for (const prod of productsRes.data || []) {
+      if (stockById[prod.id] === undefined) {
+        stockById[prod.id] = prod.stock;
+      }
+    }
+    if (Object.keys(stockById).length > 0) {
+      syncCartStock(stockById);
+    }
   },
 
   async updateStock(productId: string, quantityDelta: number): Promise<ServiceResult<{ stock: number }>> {

@@ -11,10 +11,12 @@ interface Props {
 const { locale = 'en' } = Astro.props;
 const d = getDict(locale).home;
 
-const chekiItems = productService
-  .getInitialCatalogItems()
-  .filter((item) => item.category === 'CHEKI')
-  .slice(0, 3);
+const catalogRes = await productService.getCatalogItems({ category: 'CHEKI' });
+const chekiItems = (
+  catalogRes.success && catalogRes.data && catalogRes.data.length > 0
+    ? catalogRes.data
+    : productService.getInitialCatalogItems().filter((item) => item.category === 'CHEKI')
+).slice(0, 3);
 ---
 
 <section id="store" data-section="store" class="relative bg-[#FCFAF5] py-8 sm:py-24 px-3 sm:px-8 border-t border-[#C9971C]/20 overflow-hidden">
